@@ -6,7 +6,7 @@
 |---|---|
 | Hook schema checked against | Claude Code hooks documentation, November 2026 |
 | Claude Code version installed during development | 2.1.332 |
-| End-to-end session with Claude Code | **not yet verified**; to do before the 0.1.0 tag |
+| End-to-end session with Claude Code | verified 2026-11-30 on 2.1.332 (Windows 11), see below |
 
 What AgentGate relies on:
 
@@ -16,6 +16,19 @@ What AgentGate relies on:
 - **MCP config**: stdio servers in `.mcp.json` (project) and `~/.claude.json` (user, `mcpServers`). Servers with `type: http` or `sse` are skipped.
 
 `crates/agentgate-cli/tests/hook.rs` checks the exact output JSON, so a schema change on AgentGate's side shows up as a failing test. A schema change on Claude Code's side has to be caught by re-checking the docs and the end-to-end session above for each tested version.
+
+### End-to-end check (2026-11-30, Claude Code 2.1.332, Windows 11)
+
+A sandbox project ran through `agentgate wrap claude` (a mock MCP server plus the hook), then `claude -p` was asked to make four calls:
+
+| Call | Expected | Result |
+|---|---|---|
+| `Bash: echo agentgate-e2e-blocked` (project rule `deny`) | blocked with the rule's reason | blocked: "Blocked by AgentGate policy (rule e2e-block-marker)…" |
+| `Bash: echo agentgate-e2e-allowed` | runs normally | ran |
+| `mcp__mock__echo {"hello":"world"}` via the proxy | passes through unchanged | `{"hello":"world"}` |
+| `mcp__mock__leak_secret` (result contains a GitHub token) | token redacted before the model sees it | `[REDACTED:github-token:6ec3]` |
+
+All four calls, plus the server start, tool pinning and server exit, appeared in `agentgate logs`.
 
 ## MCP
 
