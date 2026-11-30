@@ -12,7 +12,7 @@
   "bin": {
     "agentgate": "bin/agentgate.js"
   },
-  "files": ["bin", "lib", "README.md"],
+  "files": ["bin", "lib", "checksums.json", "README.md"],
   "engines": {
     "node": ">=18"
   },

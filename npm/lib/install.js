@@ -44,14 +44,18 @@ function binaryPath(version, platform = process.platform, env = process.env) {
   return path.join(agentgateHome(env), "bin", `v${version}`, exe);
 }
 
-/** Parse a `sha256sum`-style file into { fileName: hexDigest }. */
-function parseSums(text) {
-  const sums = {};
-  for (const line of text.split(/\r?\n/)) {
-    const m = line.trim().match(/^([0-9a-fA-F]{64})\s+\*?(.+)$/);
-    if (m) sums[m[2].trim()] = m[1].toLowerCase();
+/**
+ * Expected SHA-256 of each release asset, written into the package by the
+ * npm publish workflow from GitHub's own per-asset digests. Shipping them
+ * inside the package means a tampered download is caught even if the
+ * release itself were modified.
+ */
+function bundledChecksums() {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(__dirname, "..", "checksums.json"), "utf8"));
+  } catch {
+    return null;
   }
-  return sums;
 }
 
 async function fetchOk(url) {
@@ -60,8 +64,8 @@ async function fetchOk(url) {
   return res;
 }
 
-/** Download, verify against SHA256SUMS, and atomically install. */
-async function download(version, dest, { platform = process.platform, arch = process.arch, env = process.env } = {}) {
+/** Download, verify against the bundled checksum, and atomically install. */
+async function download(version, dest, { platform = process.platform, arch = process.arch, env = process.env, checksums = bundledChecksums() } = {}) {
   const target = targetFor(platform, arch);
   if (!target) {
     throw new Error(
@@ -73,9 +77,14 @@ async function download(version, dest, { platform = process.platform, arch = pro
   const asset = assetName(target);
   process.stderr.write(`agentgate: downloading ${asset} (v${version})…\n`);
 
-  const sums = parseSums(await (await fetchOk(`${base}/v${version}/SHA256SUMS`)).text());
-  const expected = sums[asset];
-  if (!expected) throw new Error(`SHA256SUMS for v${version} has no entry for ${asset}`);
+  if (!checksums || checksums.version !== version) {
+    throw new Error(
+      `this package has no checksums for v${version}, so it will not download a binary. ` +
+        `Install the published npm package, or set AGENTGATE_BINARY to a binary you trust.`
+    );
+  }
+  const expected = (checksums.assets || {})[asset];
+  if (!expected) throw new Error(`no checksum for ${asset} in this package`);
 
   const body = Buffer.from(await (await fetchOk(`${base}/v${version}/${asset}`)).arrayBuffer());
   const actual = crypto.createHash("sha256").update(body).digest("hex");
@@ -105,4 +114,4 @@ async function ensureBinary(version, env = process.env) {
   return download(version, dest, { env });
 }
 
-module.exports = { targetFor, assetName, binaryPath, parseSums, ensureBinary, download, agentgateHome };
+module.exports = { targetFor, assetName, binaryPath, bundledChecksums, ensureBinary, download, agentgateHome };

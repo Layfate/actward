@@ -6,7 +6,7 @@ const fs = require("node:fs");
 const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
-const { targetFor, assetName, binaryPath, parseSums, download } = require("../lib/install.js");
+const { targetFor, assetName, binaryPath, download } = require("../lib/install.js");
 
 test("maps supported platforms to release targets", () => {
   assert.strictEqual(targetFor("win32", "x64"), "x86_64-pc-windows-msvc");
@@ -21,13 +21,6 @@ test("caches under AGENTGATE_HOME, per version", () => {
   const p = binaryPath("1.2.3", "linux", { AGENTGATE_HOME: "/h" });
   assert.strictEqual(p, path.join("/h", "bin", "v1.2.3", "agentgate"));
   assert.ok(binaryPath("1.2.3", "win32", { AGENTGATE_HOME: "/h" }).endsWith("agentgate.exe"));
-});
-
-test("parses sha256sum output in text and binary mode", () => {
-  const a = "a".repeat(64);
-  const b = "B".repeat(64);
-  const sums = parseSums(`${a}  agentgate-x\n${b} *agentgate-y.exe\r\nnot a line\n`);
-  assert.deepStrictEqual(sums, { "agentgate-x": a, "agentgate-y.exe": b.toLowerCase() });
 });
 
 function serve(files) {
@@ -49,9 +42,7 @@ test("downloads, verifies and installs; rejects a tampered binary", async (t) =>
   const good = Buffer.from("#!/bin/sh\necho hi\n");
   const sum = crypto.createHash("sha256").update(good).digest("hex");
   const server = await serve({
-    "/v9.9.9/SHA256SUMS": `${sum}  ${asset}\n`,
     [`/v9.9.9/${asset}`]: good,
-    "/v9.9.8/SHA256SUMS": `${sum}  ${asset}\n`,
     [`/v9.9.8/${asset}`]: Buffer.from("tampered"),
   });
   t.after(() => server.close());
@@ -65,10 +56,20 @@ test("downloads, verifies and installs; rejects a tampered binary", async (t) =>
   t.after(() => (process.stderr.write = write));
 
   const dest = path.join(dir, "v9.9.9", "agentgate");
-  await download("9.9.9", dest, { platform: "linux", arch: "x64", env });
+  const sums = (v) => ({ version: v, assets: { [asset]: sum } });
+  await download("9.9.9", dest, { platform: "linux", arch: "x64", env, checksums: sums("9.9.9") });
   assert.deepStrictEqual(fs.readFileSync(dest), good);
 
   const bad = path.join(dir, "v9.9.8", "agentgate");
-  await assert.rejects(download("9.9.8", bad, { platform: "linux", arch: "x64", env }), /checksum mismatch/);
+  await assert.rejects(
+    download("9.9.8", bad, { platform: "linux", arch: "x64", env, checksums: sums("9.9.8") }),
+    /checksum mismatch/
+  );
   assert.strictEqual(fs.existsSync(bad), false);
+
+  // Without checksums for this version, nothing is downloaded at all.
+  await assert.rejects(
+    download("9.9.9", path.join(dir, "none"), { platform: "linux", arch: "x64", env, checksums: null }),
+    /no checksums/
+  );
 });

@@ -7,7 +7,7 @@ npx @layfate/agentgate doctor
 npm install -g @layfate/agentgate   # then: agentgate wrap claude
 ```
 
-On first run this package downloads the AgentGate binary for your platform from the matching GitHub release, checks it against the release's `SHA256SUMS`, and caches it in `~/.agentgate/bin/v<version>/`. Nothing runs if the checksum does not match.
+On first run this package downloads the AgentGate binary for your platform from the matching GitHub release, checks its SHA-256 against the checksums shipped inside this package (taken from GitHub's digest for each release asset when the package was published), and caches it in `~/.agentgate/bin/v<version>/`. Nothing runs if the checksum does not match.
 
 | Variable | Effect |
 |---|---|

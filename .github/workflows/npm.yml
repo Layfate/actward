@@ -1,0 +1,76 @@
+name: Publish npm launcher
+
+# Publishes @layfate/agentgate for an existing GitHub release. Called by the
+# release workflow after a tag, or run by hand (Actions → "Publish npm
+# launcher" → Run workflow) to publish a release that is already out.
+#
+# The expected SHA-256 of every binary is taken from GitHub's own per-asset
+# digests and baked into the package as checksums.json, so the launcher never
+# runs a download that does not match what CI built.
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to publish, e.g. v0.1.0
+        required: true
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - name: Write checksums.json from the release's asset digests
+        working-directory: npm
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          test "$(node -p "require('./package.json').version")" = "$version" \
+            || { echo "::error::npm/package.json version does not match $TAG"; exit 1; }
+          gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" > release.json
+          node -e '
+            const fs = require("fs");
+            const { targetFor, assetName } = require("./lib/install.js");
+            const rel = JSON.parse(fs.readFileSync("release.json", "utf8"));
+            const assets = {};
+            for (const [p, a] of [["win32","x64"],["win32","arm64"],["darwin","x64"],["darwin","arm64"],["linux","x64"],["linux","arm64"]]) {
+              const name = assetName(targetFor(p, a));
+              const asset = rel.assets.find(x => x.name === name);
+              if (!asset || !/^sha256:[0-9a-f]{64}$/.test(asset.digest || "")) {
+                console.error(`missing asset or digest: ${name}`);
+                process.exit(1);
+              }
+              assets[name] = asset.digest.slice(7);
+            }
+            fs.writeFileSync("checksums.json", JSON.stringify({ version: process.argv[1], assets }, null, 2) + "\n");
+          ' "$version"
+          rm release.json
+          cat checksums.json
+      - name: Publish
+        working-directory: npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "::warning::NPM_TOKEN is not set; skipping npm publish"
+            exit 0
+          fi
+          cp ../LICENSE-MIT ../LICENSE-APACHE .
+          npm test
+          npm publish --access public --provenance
