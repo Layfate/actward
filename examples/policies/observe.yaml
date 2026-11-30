@@ -1,0 +1,14 @@
+# AgentGate policy: observe
+#
+# Changes nothing about what the agent may do. Every call is logged (with
+# secrets redacted) so you can see what your agent actually does before
+# deciding what to restrict.
+
+version: 1
+
+settings:
+  default: allow
+  redact_results: false     # observe only: do not change what the model sees
+  on_tool_change: warn
+
+rules: []

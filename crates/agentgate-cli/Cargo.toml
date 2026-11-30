@@ -1,0 +1,35 @@
+[package]
+name = "agentgate"
+description = "See and approve everything your AI agent does. A local proxy, policy engine and audit log for MCP servers and coding agents."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+default-run = "agentgate"
+
+[[bin]]
+name = "agentgate"
+path = "src/main.rs"
+
+# Scripted MCP server used by the integration tests. Not shipped in releases.
+[[bin]]
+name = "agentgate-mock-mcp"
+path = "src/bin/mock_mcp.rs"
+test = false
+
+[dependencies]
+agentgate-core.workspace = true
+agentgate-store.workspace = true
+agentgate-daemon.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+which.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_System_Threading"] }

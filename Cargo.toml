@@ -1,0 +1,43 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Layfate/agentgate"
+rust-version = "1.85"
+
+[workspace.dependencies]
+agentgate-core = { path = "crates/agentgate-core" }
+agentgate-store = { path = "crates/agentgate-store" }
+agentgate-daemon = { path = "crates/agentgate-daemon" }
+
+anyhow = "1"
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
+serde_yaml_ng = "0.10"
+globset = "0.4"
+regex = "1"
+sha2 = "0.11"
+uuid = { version = "1", features = ["v7"] }
+dirs = "7"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "io-util", "io-std", "sync", "time", "signal", "net"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
+rusqlite_migration = "2"
+axum = "0.8"
+rust-embed = "8"
+mime_guess = "2"
+clap = { version = "4", features = ["derive"] }
+which = "8"
+futures-util = "0.3"
+tokio-stream = { version = "0.1", features = ["sync"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

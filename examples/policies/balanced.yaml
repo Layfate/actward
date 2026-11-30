@@ -1,0 +1,134 @@
+# AgentGate policy: balanced
+#
+# Blocks reads of credentials, asks before destructive or irreversible
+# commands, and allows everything else (still logged).
+#
+# Decisions: allow | ask | deny. When several rules match a call, the most
+# restrictive decision wins. Edits to this file apply immediately.
+# Docs: https://github.com/Layfate/agentgate#policy
+
+version: 1
+
+settings:
+  default: allow            # decision when no rule matches
+  ask_timeout_secs: 120     # how long an `ask` waits for you in the dashboard
+  fallback: deny            # what `ask` becomes when the dashboard is not running (MCP)
+  redact_results: true      # mask secrets in tool results before the model sees them
+  on_tool_change: ask       # an MCP tool's description/schema changed: warn | ask | deny
+  builtin_ask: claude       # built-in tools: `claude` (Claude Code prompts) or `dashboard`
+
+rules:
+  # --- credentials --------------------------------------------------------
+  - id: no-credential-files
+    decision: deny
+    reason: credential files never go to the model
+    match:
+      source: builtin
+      tool: [Read, Edit, Write, MultiEdit, NotebookEdit]
+      args:
+        file_path:
+          - "**/.ssh/**"
+          - "**/.aws/credentials"
+          - "**/.gnupg/**"
+          - "**/.netrc"
+          - "**/.docker/config.json"
+          - "**/.kube/config"
+          - "**/id_rsa*"
+          - "**/id_ed25519*"
+          - "**/*.pem"
+
+  - id: no-credential-shell
+    decision: deny
+    reason: credential files never go to the model
+    match:
+      source: builtin
+      tool: Bash
+      args:
+        command:
+          - "*/.ssh/*"
+          - "*id_rsa*"
+          - "*id_ed25519*"
+          - "*/.aws/credentials*"
+          - "*/.gnupg/*"
+          - "*/.netrc*"
+
+  - id: no-credential-mcp
+    decision: deny
+    reason: credential files never go to the model
+    match:
+      source: mcp
+      args_any:
+        - "**/.ssh/**"
+        - "**/.aws/credentials"
+        - "**/.gnupg/**"
+        - "**/id_rsa*"
+        - "**/id_ed25519*"
+
+  - id: confirm-env-files
+    decision: ask
+    reason: .env files usually hold secrets
+    match:
+      source: builtin
+      tool: [Read, Edit, Write, MultiEdit]
+      args:
+        file_path: ["**/.env", "**/.env.*"]
+
+  # --- destructive or irreversible shell commands ---------------------------
+  - id: confirm-destructive-shell
+    decision: ask
+    reason: destructive command
+    match:
+      source: builtin
+      tool: Bash
+      args:
+        command:
+          - "*rm -rf*"
+          - "*rm -fr*"
+          - "*git push*--force*"
+          - "*git push* -f*"
+          - "*git reset --hard*"
+          - "*git clean -*f*"
+          - "*git branch -D*"
+          - "*git checkout -- .*"
+          - "*DROP TABLE*"
+          - "*drop table*"
+          - "*DROP DATABASE*"
+          - "*mkfs*"
+          - "*dd if=*"
+          - "*chmod -R 777*"
+          - "*Remove-Item*-Recurse*"
+
+  - id: confirm-pipe-to-shell
+    decision: ask
+    reason: runs code downloaded from the internet
+    match:
+      source: builtin
+      tool: Bash
+      args:
+        command:
+          - "*curl *|*sh*"
+          - "*wget *|*sh*"
+          - "*iwr *|*iex*"
+          - "*Invoke-WebRequest*|*Invoke-Expression*"
+
+  - id: confirm-publish
+    decision: ask
+    reason: publishes something other people will see
+    match:
+      source: builtin
+      tool: Bash
+      args:
+        command:
+          - "*npm publish*"
+          - "*cargo publish*"
+          - "*twine upload*"
+          - "*gh release create*"
+          - "*gh pr merge*"
+
+  # --- MCP tools ---------------------------------------------------------------
+  - id: confirm-destructive-mcp
+    decision: ask
+    reason: destructive MCP tool
+    match:
+      source: mcp
+      tool: ["delete_*", "*_delete", "remove_*", "drop_*", "merge_*", "push_*", "force_*"]

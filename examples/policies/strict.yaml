@@ -1,0 +1,63 @@
+# AgentGate policy: strict
+#
+# Everything needs approval except read-only tools. Credential files are
+# always blocked. Use it for unfamiliar repositories or untrusted MCP servers.
+
+version: 1
+
+settings:
+  default: ask
+  ask_timeout_secs: 300
+  fallback: deny
+  redact_results: true
+  on_tool_change: deny
+  builtin_ask: claude
+
+rules:
+  - id: allow-read-only-builtins
+    decision: allow
+    match:
+      source: builtin
+      tool: [Read, Glob, Grep, LS, TodoWrite, TodoRead, NotebookRead, BashOutput, ToolSearch]
+
+  - id: allow-read-only-mcp
+    decision: allow
+    match:
+      source: mcp
+      tool: ["get_*", "list_*", "search_*", "read_*", "find_*", "describe_*", "query_*"]
+
+  - id: no-credential-files
+    decision: deny
+    reason: credential files never go to the model
+    match:
+      source: builtin
+      tool: [Read, Edit, Write, MultiEdit, NotebookEdit]
+      args:
+        file_path:
+          - "**/.ssh/**"
+          - "**/.aws/credentials"
+          - "**/.gnupg/**"
+          - "**/.netrc"
+          - "**/.docker/config.json"
+          - "**/.kube/config"
+          - "**/id_rsa*"
+          - "**/id_ed25519*"
+          - "**/*.pem"
+          - "**/.env"
+          - "**/.env.*"
+
+  - id: no-credential-shell
+    decision: deny
+    reason: credential files never go to the model
+    match:
+      source: builtin
+      tool: Bash
+      args:
+        command: ["*/.ssh/*", "*id_rsa*", "*id_ed25519*", "*/.aws/credentials*", "*/.gnupg/*", "*/.netrc*"]
+
+  - id: no-credential-mcp
+    decision: deny
+    reason: credential files never go to the model
+    match:
+      source: mcp
+      args_any: ["**/.ssh/**", "**/.aws/credentials", "**/.gnupg/**", "**/id_rsa*", "**/id_ed25519*", "**/.env"]
