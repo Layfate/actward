@@ -10,7 +10,7 @@ Agents treat these differently. A JSON-RPC error looks like a broken server or a
 
 ## Decision
 
-Denied calls, unanswered approvals and calls that time out all return a normal response with `result.isError: true` and a text content block that says which rule decided and what the user can do ("ask the user to allow it", "start `agentgate serve`").
+Denied calls, unanswered approvals and calls that time out all return a normal response with `result.isError: true` and a text content block that says which rule decided and what the user can do ("ask the user to allow it", "start `actward serve`").
 
 ## Consequences
 

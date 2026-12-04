@@ -1,6 +1,6 @@
 name: Publish npm launcher
 
-# Publishes @layfate/agentgate for an existing GitHub release. Called by the
+# Publishes @layfate/actward for an existing GitHub release. Called by the
 # release workflow after a tag, or run by hand (Actions → "Publish npm
 # launcher" → Run workflow) to publish a release that is already out.
 #

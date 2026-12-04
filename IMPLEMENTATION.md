@@ -1,10 +1,10 @@
-# AgentGate — Implementation Plan
+# Actward — Implementation Plan
 
 > See and approve everything your AI agent does. Audit log, policy and redaction, running entirely on your machine.
 
-AgentGate is a local proxy that sits between an AI coding agent (Claude Code first) and the tools it uses: MCP servers and the agent's built-in shell/file tools. Every tool call is logged, checked against a policy, and either allowed, denied, or held for human approval in a local dashboard.
+Actward is a local proxy that sits between an AI coding agent (Claude Code first) and the tools it uses: MCP servers and the agent's built-in shell/file tools. Every tool call is logged, checked against a policy, and either allowed, denied, or held for human approval in a local dashboard.
 
-**Positioning:** observability and control, *not* a security guarantee. AgentGate reduces accidents and makes agent behaviour visible; it does not make a compromised agent safe. `SECURITY.md` must say this plainly.
+**Positioning:** observability and control, *not* a security guarantee. Actward reduces accidents and makes agent behaviour visible; it does not make a compromised agent safe. `SECURITY.md` must say this plainly.
 
 ---
 
@@ -18,13 +18,13 @@ AgentGate is a local proxy that sits between an AI coding agent (Claude Code fir
 - **Redaction**: secrets are masked in the audit log, and optionally in tool results before they reach the model.
 - **Audit log** in SQLite, searchable from the dashboard.
 - **Tool pinning**: alert when an MCP server's tool list or tool descriptions change between sessions (rug-pull / description-poisoning detection).
-- One binary for Windows, macOS, Linux. `npx agentgate` wrapper.
+- One binary for Windows, macOS, Linux. `npx actward` wrapper.
 
 ### Non-goals (v1)
 - HTTP / SSE / Streamable-HTTP MCP transports (v2).
 - Agents other than Claude Code (v2: Codex CLI, Cursor, generic OTLP ingest).
 - Replaying or forking runs.
-- Sandboxing (filesystem / network isolation). AgentGate decides *whether* a call runs, not *how* it runs.
+- Sandboxing (filesystem / network isolation). Actward decides *whether* a call runs, not *how* it runs.
 - Cloud sync, accounts, teams.
 
 ---
@@ -32,22 +32,22 @@ AgentGate is a local proxy that sits between an AI coding agent (Claude Code fir
 ## 2. Architecture
 
 ```
-                ┌──────────────────────────────── agentgate daemon (serve) ─────────────┐
+                ┌──────────────────────────────── actward daemon (serve) ─────────────┐
                 │  HTTP + WebSocket on 127.0.0.1:7878 (token auth)                      │
                 │  • approval queue   • live event feed   • serves dashboard (embedded) │
                 └───────▲──────────────────────────▲───────────────────────▲────────────┘
                         │ IPC (HTTP/WS)            │ IPC                   │ browser
                         │                          │                       │
- Claude Code ──stdio──► agentgate run ──stdio──► MCP server        Dashboard (React)
+ Claude Code ──stdio──► actward run ──stdio──► MCP server        Dashboard (React)
       │                 (one per MCP server)
       │
-      └──PreToolUse hook──► agentgate hook  (one short-lived process per built-in tool call)
+      └──PreToolUse hook──► actward hook  (one short-lived process per built-in tool call)
 
- All processes append to ~/.agentgate/audit.db (SQLite, WAL mode)
+ All processes append to ~/.actward/audit.db (SQLite, WAL mode)
 ```
 
 ### Why this shape
-- The agent **spawns** MCP servers itself, so AgentGate must be the command it spawns. There will be one `agentgate run` process per MCP server per agent session, and they need a shared place for approvals and the live feed. That is the daemon.
+- The agent **spawns** MCP servers itself, so Actward must be the command it spawns. There will be one `actward run` process per MCP server per agent session, and they need a shared place for approvals and the live feed. That is the daemon.
 - **Proxies must work without the daemon.** If the daemon is not running, `ask` falls back to the `fallback` setting (default `deny`) and events still go to SQLite. Never break the agent because the dashboard is closed.
 - SQLite in WAL mode handles many short writers fine at this volume (tens of events per second).
 
@@ -55,37 +55,37 @@ AgentGate is a local proxy that sits between an AI coding agent (Claude Code fir
 
 | Command | Lifetime | Job |
 |---|---|---|
-| `agentgate run [--name N] -- <cmd> <args…>` | per MCP server | spawn child, proxy stdio, enforce policy |
-| `agentgate hook` | per built-in tool call | read hook JSON on stdin, print decision JSON |
-| `agentgate serve` | long-running | daemon: approvals, live feed, dashboard |
-| `agentgate wrap claude [--project\|--user]` | one-shot | rewrite Claude Code MCP config + install hook (with backup) |
-| `agentgate unwrap claude` | one-shot | restore from backup |
-| `agentgate logs [--follow] [--json]` | one-shot | tail the audit log in the terminal |
-| `agentgate policy check <file>` | one-shot | validate policy, print rule table |
-| `agentgate doctor` | one-shot | check config, hook install, daemon reachability |
+| `actward run [--name N] -- <cmd> <args…>` | per MCP server | spawn child, proxy stdio, enforce policy |
+| `actward hook` | per built-in tool call | read hook JSON on stdin, print decision JSON |
+| `actward serve` | long-running | daemon: approvals, live feed, dashboard |
+| `actward wrap claude [--project\|--user]` | one-shot | rewrite Claude Code MCP config + install hook (with backup) |
+| `actward unwrap claude` | one-shot | restore from backup |
+| `actward logs [--follow] [--json]` | one-shot | tail the audit log in the terminal |
+| `actward policy check <file>` | one-shot | validate policy, print rule table |
+| `actward doctor` | one-shot | check config, hook install, daemon reachability |
 
 ---
 
 ## 3. Repository layout
 
 ```
-agentgate/
+actward/
 ├─ Cargo.toml                  # workspace
 ├─ crates/
-│  ├─ agentgate-core/          # pure logic, no I/O runtime assumptions
+│  ├─ actward-core/          # pure logic, no I/O runtime assumptions
 │  │  ├─ src/jsonrpc.rs        # framing + message classification
 │  │  ├─ src/mcp.rs            # MCP method types we inspect (tools/list, tools/call)
 │  │  ├─ src/policy/           # parser, matcher, evaluation
 │  │  ├─ src/redact.rs         # secret detectors + masking
 │  │  ├─ src/pin.rs            # tool-list hashing and diffing
 │  │  └─ src/event.rs          # the Event model shared by everything
-│  ├─ agentgate-store/         # SQLite schema, migrations, queries
-│  ├─ agentgate-daemon/        # axum server, approval queue, WS feed
-│  └─ agentgate-cli/           # the `agentgate` binary (clap), wires it all together
+│  ├─ actward-store/         # SQLite schema, migrations, queries
+│  ├─ actward-daemon/        # axum server, approval queue, WS feed
+│  └─ actward-cli/           # the `actward` binary (clap), wires it all together
 ├─ tools/mock-mcp/             # tiny scripted MCP server used by integration tests
 ├─ ui/                         # Vite + React + TypeScript dashboard
 │  └─ src/{api,components,pages}
-├─ npm/                        # `npx agentgate` wrapper (downloads release binary)
+├─ npm/                        # `npx actward` wrapper (downloads release binary)
 ├─ examples/policies/          # starter policies: strict.yaml, balanced.yaml, observe.yaml
 ├─ docs/                       # design notes / ADRs
 ├─ SECURITY.md
@@ -115,7 +115,7 @@ agentgate/
 
 ---
 
-## 4. The proxy (`agentgate run`)
+## 4. The proxy (`actward run`)
 
 ### 4.1 Framing
 MCP stdio transport is newline-delimited JSON-RPC 2.0: one message per line, UTF-8, no embedded newlines.
@@ -144,7 +144,7 @@ Track in-flight requests in a `HashMap<RequestId, PendingCall>` so a response ca
   ```json
   {"jsonrpc":"2.0","id":<same id>,"result":{
     "isError":true,
-    "content":[{"type":"text","text":"Blocked by AgentGate policy (rule: no-ssh-keys). Ask the user if this is needed."}]}}
+    "content":[{"type":"text","text":"Blocked by Actward policy (rule: no-ssh-keys). Ask the user if this is needed."}]}}
   ```
   A tool-level error is better than a JSON-RPC protocol error: agents surface it to the model instead of treating the server as broken.
 - **ask** → send an approval request to the daemon, wait (default 120 s), then allow or deny. While waiting, other messages keep flowing. **Never block the read loop on an approval**: each `ask` waits in its own task.
@@ -161,8 +161,8 @@ Track in-flight requests in a `HashMap<RequestId, PendingCall>` so a response ca
 ## 5. Policy
 
 ### 5.1 File locations (merged, later wins for `settings`, rules are concatenated)
-1. `~/.agentgate/policy.yaml` (user)
-2. `<project>/.agentgate/policy.yaml` (project)
+1. `~/.actward/policy.yaml` (user)
+2. `<project>/.actward/policy.yaml` (project)
 
 ### 5.2 Format
 
@@ -205,7 +205,7 @@ rules:
 
 ### 5.3 Matching semantics
 - `source`: `mcp` | `builtin` (omitted = both).
-- `server`: the `--name` given to `agentgate run` (defaults to the child command's basename).
+- `server`: the `--name` given to `actward run` (defaults to the child command's basename).
 - `tool`: glob or list of globs on the tool name.
 - `args`: map of **argument path → glob(s)**. Paths are dot-separated into the JSON arguments (`options.path`). A rule matches if *every* listed path matches *any* of its globs.
 - `args_any`: globs tested against **every string value** anywhere in the arguments. Catches paths no matter which argument they're in.
@@ -216,7 +216,7 @@ All matching rules are collected; **the most restrictive decision wins** (`deny`
 
 Rationale: "first match wins" makes rule order a source of security bugs; "most restrictive wins" is predictable when project and user policies are merged. Write this up as `docs/adr/0001-most-restrictive-wins.md`.
 
-`agentgate policy check` prints the merged rule table and evaluates sample calls given with `--test '<json>'`.
+`actward policy check` prints the merged rule table and evaluates sample calls given with `--test '<json>'`.
 
 ---
 
@@ -240,7 +240,7 @@ Detectors (regex + validation), each with an id:
 - When `redact_results: true`, also redact `text` content in tool results before forwarding to the agent.
 - **Never** redact arguments going *to* the server: that would break legitimate calls.
 - Replacement: `[REDACTED:github-token:ab12]` where `ab12` is the first 4 hex chars of the SHA-256, so the same secret is recognisable across events without being stored.
-- Test corpus in `crates/agentgate-core/tests/redact_corpus/` with true positives *and* look-alikes that must not match. README says "best-effort".
+- Test corpus in `crates/actward-core/tests/redact_corpus/` with true positives *and* look-alikes that must not match. README says "best-effort".
 
 ---
 
@@ -256,35 +256,35 @@ This addresses a real MCP attack (a server swapping a tool description for one c
 
 ---
 
-## 8. Claude Code built-in tools (`agentgate hook`)
+## 8. Claude Code built-in tools (`actward hook`)
 
 Built-in tools (Bash, Edit, Write, Read, WebFetch…) do not go through MCP, so they are gated with a Claude Code **`PreToolUse` hook**.
 
-- `agentgate wrap claude` adds a hook entry that runs `agentgate hook` for all tools.
-- `agentgate hook` reads the hook event JSON from stdin (`tool_name`, `tool_input`, `session_id`, `cwd`, …), evaluates policy with `source: builtin`, logs the event, and prints the decision as hook output JSON (`permissionDecision`: `allow` / `deny` / `ask`, plus a reason).
+- `actward wrap claude` adds a hook entry that runs `actward hook` for all tools.
+- `actward hook` reads the hook event JSON from stdin (`tool_name`, `tool_input`, `session_id`, `cwd`, …), evaluates policy with `source: builtin`, logs the event, and prints the decision as hook output JSON (`permissionDecision`: `allow` / `deny` / `ask`, plus a reason).
 - `ask` has two possible meanings; let the user choose with `settings.builtin_ask`:
   - `claude` (default): return `ask` and let Claude Code show its own permission prompt (works without the daemon).
-  - `dashboard`: hold and wait for approval in the AgentGate dashboard, like MCP calls.
+  - `dashboard`: hold and wait for approval in the Actward dashboard, like MCP calls.
 - Must be fast: cold start budget **< 30 ms**. No daemon round trip unless the decision is `ask` + `dashboard`.
 
 > **Verify before implementing:** check the current Claude Code hooks documentation for the exact `PreToolUse` input fields and output schema. Pin the version you tested against in `docs/compat.md`, and snapshot-test the output JSON so a schema change shows up as a failing test.
 
 ---
 
-## 9. `agentgate wrap claude`
+## 9. `actward wrap claude`
 
 1. Locate Claude Code MCP config: project `.mcp.json` and the user-level config (`--project` / `--user`, default project).
-2. **Back up** the original to `~/.agentgate/backups/<timestamp>-<file>`.
+2. **Back up** the original to `~/.actward/backups/<timestamp>-<file>`.
 3. For every **stdio** server entry, rewrite:
    ```jsonc
    // before
    "github": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-github"] }
    // after
-   "github": { "command": "agentgate", "args": ["run", "--name", "github", "--", "npx", "-y", "@modelcontextprotocol/server-github"] }
+   "github": { "command": "actward", "args": ["run", "--name", "github", "--", "npx", "-y", "@modelcontextprotocol/server-github"] }
    ```
    Leave `env` untouched. Skip entries that are already wrapped or are HTTP-based (print what was skipped).
 4. Install the `PreToolUse` hook in Claude Code settings (also backed up).
-5. Print a summary and `agentgate unwrap claude` to undo.
+5. Print a summary and `actward unwrap claude` to undo.
 
 `wrap` must be **idempotent** and must preserve formatting/comments where possible (use a JSON edit that keeps unknown keys; it's fine to re-pretty-print).
 
@@ -346,9 +346,9 @@ CREATE TABLE approvals (
 
 ---
 
-## 11. Daemon (`agentgate serve`)
+## 11. Daemon (`actward serve`)
 
-- Binds **127.0.0.1 only**. Random token generated on first run in `~/.agentgate/token` (user-only file permissions); proxies and the UI send it as a bearer token. The dashboard URL printed on start includes it once and the UI stores it in `sessionStorage`.
+- Binds **127.0.0.1 only**. Random token generated on first run in `~/.actward/token` (user-only file permissions); proxies and the UI send it as a bearer token. The dashboard URL printed on start includes it once and the UI stores it in `sessionStorage`.
 - Check the `Host` and `Origin` headers to block DNS-rebinding requests from web pages.
 
 ### API
@@ -388,9 +388,9 @@ Tech: Vite + React + TS, TanStack Query for REST, a small WS hook for the live f
 | Framing / JSON-RPC | unit tests + `proptest` round-trips (arbitrary bytes in → identical bytes out when allowed) |
 | Policy | table-driven tests: `(policy, call) → decision, rule_ids`; snapshot `policy check` output with `insta` |
 | Redaction | corpus tests: positives must redact, look-alikes must not |
-| Proxy end-to-end | `assert_cmd` runs `agentgate run -- mock-mcp --script tests/scripts/x.json`; the script drives requests and asserts responses (allow, deny, ask→timeout, malformed line, oversize, child crash, agent disconnect) |
+| Proxy end-to-end | `assert_cmd` runs `actward run -- mock-mcp --script tests/scripts/x.json`; the script drives requests and asserts responses (allow, deny, ask→timeout, malformed line, oversize, child crash, agent disconnect) |
 | Pinning | mock server changes its description between runs → `tools_changed` emitted and enforced |
-| Hook | feed recorded hook JSON fixtures to `agentgate hook`, snapshot the output |
+| Hook | feed recorded hook JSON fixtures to `actward hook`, snapshot the output |
 | Wrap | fixture `.mcp.json` files → snapshot rewritten config; `wrap` twice = same result; `unwrap` restores byte-identical backup |
 | Daemon | axum handler tests with an in-memory DB |
 | UI | Vitest for components; one Playwright smoke test (load Live page, approve a pending call) |
@@ -406,25 +406,25 @@ CI matrix: `ubuntu-latest`, `macos-latest`, `windows-latest`. `cargo fmt --check
 
 ### Week 1: Proxy foundation
 - [ ] Cargo workspace, CI matrix (all three OSes), `cargo-dist` init
-- [ ] `agentgate-core::jsonrpc` framing + classification
-- [ ] `agentgate run`: spawn child, bidirectional pass-through, stderr passthrough, shutdown handling, Windows Job Object
+- [ ] `actward-core::jsonrpc` framing + classification
+- [ ] `actward run`: spawn child, bidirectional pass-through, stderr passthrough, shutdown handling, Windows Job Object
 - [ ] `tools/mock-mcp` scripted test server
 - [ ] SQLite store + migrations; log `tool_call` / `tool_result` / `server_exit`
-- [ ] `agentgate logs --follow`
-- **Exit check:** Claude Code works normally with a real MCP server (e.g. filesystem) wrapped by hand, and every call shows up in `agentgate logs`.
+- [ ] `actward logs --follow`
+- **Exit check:** Claude Code works normally with a real MCP server (e.g. filesystem) wrapped by hand, and every call shows up in `actward logs`.
 
 ### Week 2: Policy, redaction, hook, pinning
 - [ ] Policy parser, matcher, most-restrictive evaluation, `policy check`
 - [ ] Deny responses as `isError` tool results
 - [ ] Redaction detectors + corpus
 - [ ] Tool pinning + `tools_changed`
-- [ ] `agentgate hook` for built-in tools (verify hook schema first)
-- [ ] `agentgate wrap claude` / `unwrap claude`
+- [ ] `actward hook` for built-in tools (verify hook schema first)
+- [ ] `actward wrap claude` / `unwrap claude`
 - [ ] `ask` with `fallback` (no daemon yet)
 - **Exit check:** `examples/policies/balanced.yaml` blocks reading `~/.ssh`, asks for `git push --force`, and logs secrets redacted.
 
 ### Week 3: Daemon and dashboard
-- [ ] `agentgate serve`: axum, token auth, Host/Origin checks, approval long-poll, WS live feed
+- [ ] `actward serve`: axum, token auth, Host/Origin checks, approval long-poll, WS live feed
 - [ ] Proxies and hook talk to the daemon for `ask`
 - [ ] UI: Live page with approvals, Sessions, Search, Tools, Policy
 - [ ] Embed UI in the binary
@@ -433,8 +433,8 @@ CI matrix: `ubuntu-latest`, `macos-latest`, `windows-latest`. `cargo fmt --check
 
 ### Week 4: Ship
 - [ ] Release pipeline: signed tags → binaries for win/mac/linux (x64 + arm64 where possible)
-- [ ] `npm/` wrapper: `npx agentgate` downloads the matching release binary and verifies its checksum
-- [ ] `agentgate doctor`
+- [ ] `npm/` wrapper: `npx actward` downloads the matching release binary and verifies its checksum
+- [ ] `actward doctor`
 - [ ] Benchmarks published in README
 - [ ] README: 30-second GIF of a prompt-injection demo (malicious README tells the agent to read `~/.ssh/id_rsa` → blocked, shown live in dashboard), install, quickstart, policy reference
 - [ ] `SECURITY.md`: threat model, what it does **not** protect against, how to report issues
@@ -447,17 +447,17 @@ CI matrix: `ubuntu-latest`, `macos-latest`, `windows-latest`. `cargo fmt --check
 
 **Helps with**
 - Accidental destructive commands by the agent.
-- Prompt injection that tries to make the agent read secrets or call write-capable tools, *as long as the call goes through AgentGate and the policy covers it*.
+- Prompt injection that tries to make the agent read secrets or call write-capable tools, *as long as the call goes through Actward and the policy covers it*.
 - MCP servers changing tool descriptions after you trusted them.
 - Secrets ending up in logs or, with `redact_results`, in the model's context.
 
 **Does not help with**
-- Malicious MCP servers acting on their own (they run with your user's permissions; AgentGate only sees the protocol traffic).
+- Malicious MCP servers acting on their own (they run with your user's permissions; Actward only sees the protocol traffic).
 - Commands that do something harmful in a way the policy patterns don't match (e.g. `python -c` that deletes files). Pattern rules can be bypassed by a determined attacker.
-- Tools the agent uses that are not routed through AgentGate (unwrapped servers, HTTP servers in v1, other agents).
+- Tools the agent uses that are not routed through Actward (unwrapped servers, HTTP servers in v1, other agents).
 - An attacker with access to your user account, who can edit the policy or the token.
 
-Recommend running real sandboxes (containers, VMs, OS sandboxing) for untrusted work; AgentGate is a seatbelt, not a cage.
+Recommend running real sandboxes (containers, VMs, OS sandboxing) for untrusted work; Actward is a seatbelt, not a cage.
 
 ---
 

@@ -41,7 +41,7 @@ export function JsonView({ value }: { value: unknown }) {
     <pre className="json">
       {parts.map((p, i) =>
         p.startsWith("[REDACTED:") ? (
-          <mark key={i} className="redacted" title="Secret removed by AgentGate">
+          <mark key={i} className="redacted" title="Secret removed by Actward">
             {p}
           </mark>
         ) : (

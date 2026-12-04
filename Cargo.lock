@@ -3,12 +3,12 @@
 version = 4
 
 [[package]]
-name = "agentgate"
+name = "actward"
 version = "0.1.0"
 dependencies = [
- "agentgate-core",
- "agentgate-daemon",
- "agentgate-store",
+ "actward-core",
+ "actward-daemon",
+ "actward-store",
  "anyhow",
  "clap",
  "serde",
@@ -21,7 +21,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "agentgate-core"
+name = "actward-core"
 version = "0.1.0"
 dependencies = [
  "dirs",
@@ -35,11 +35,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "agentgate-daemon"
+name = "actward-daemon"
 version = "0.1.0"
 dependencies = [
- "agentgate-core",
- "agentgate-store",
+ "actward-core",
+ "actward-store",
  "anyhow",
  "axum",
  "futures-util",
@@ -56,10 +56,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "agentgate-store"
+name = "actward-store"
 version = "0.1.0"
 dependencies = [
- "agentgate-core",
+ "actward-core",
  "rusqlite",
  "rusqlite_migration",
  "serde",

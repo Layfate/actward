@@ -1,11 +1,11 @@
-# AgentGate policy: balanced
+# Actward policy: balanced
 #
 # Blocks reads of credentials, asks before destructive or irreversible
 # commands, and allows everything else (still logged).
 #
 # Decisions: allow | ask | deny. When several rules match a call, the most
 # restrictive decision wins. Edits to this file apply immediately.
-# Docs: https://github.com/Layfate/agentgate#policy
+# Docs: https://github.com/Layfate/actward#policy
 
 version: 1
 

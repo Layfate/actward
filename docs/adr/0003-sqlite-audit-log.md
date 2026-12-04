@@ -8,7 +8,7 @@ Many short-lived writers (one proxy per server, one hook process per built-in to
 
 ## Decision
 
-- One SQLite database, `~/.agentgate/audit.db`, in WAL mode with `synchronous=NORMAL`, plus an FTS5 index over tool names and payloads.
+- One SQLite database, `~/.actward/audit.db`, in WAL mode with `synchronous=NORMAL`, plus an FTS5 index over tool names and payloads.
 - Payloads are redacted before they are written.
 - The proxy writes events on a dedicated thread that batches whatever is queued into one transaction. The request path only pushes to a channel. When an approval needs the event's id, the proxy waits for that one write.
 - The WAL is persistent (`SQLITE_FCNTL_PERSIST_WAL`). Otherwise every hook process recreates and deletes the `-wal`/`-shm` files, which cost about 10 ms per call on Windows.

@@ -2,7 +2,7 @@
 // (`http://127.0.0.1:7878/#token=…`). It is moved to sessionStorage and
 // removed from the address bar so it does not linger in history.
 
-const TOKEN_KEY = "agentgate-token";
+const TOKEN_KEY = "actward-token";
 
 export function captureToken(): string | null {
   const m = window.location.hash.match(/token=([A-Za-z0-9]+)/);

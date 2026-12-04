@@ -117,7 +117,7 @@ export function Policy() {
                 </table>
               </div>
             ) : (
-              <Empty title="No rules">Everything is allowed and logged. Run <code>agentgate init</code> for a starter policy.</Empty>
+              <Empty title="No rules">Everything is allowed and logged. Run <code>actward init</code> for a starter policy.</Empty>
             )}
           </section>
 

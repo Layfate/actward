@@ -1,4 +1,4 @@
-# AgentGate policy: strict
+# Actward policy: strict
 #
 # Everything needs approval except read-only tools. Credential files are
 # always blocked. Use it for unfamiliar repositories or untrusted MCP servers.

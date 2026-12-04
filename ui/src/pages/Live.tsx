@@ -94,7 +94,7 @@ export function Live() {
           <Empty title={events.length ? "Nothing matches this filter" : "No tool calls yet"}>
             {!events.length && (
               <>
-                Run <code>agentgate wrap claude</code> in a project, restart Claude Code, and its tool calls will stream
+                Run <code>actward wrap claude</code> in a project, restart Claude Code, and its tool calls will stream
                 in here.
               </>
             )}

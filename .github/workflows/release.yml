@@ -73,7 +73,7 @@ jobs:
           targets: ${{ matrix.target }}
       - if: matrix.musl
         run: sudo apt-get update && sudo apt-get install -y musl-tools
-      - run: cargo build --release --locked --target ${{ matrix.target }} -p agentgate --bin agentgate
+      - run: cargo build --release --locked --target ${{ matrix.target }} -p actward --bin actward
       - name: Package
         shell: bash
         run: |
@@ -81,13 +81,13 @@ jobs:
           t=${{ matrix.target }}
           mkdir -p dist
           if [[ $t == *windows* ]]; then
-            cp target/$t/release/agentgate.exe dist/agentgate-$t.exe
-            mkdir -p pkg && cp target/$t/release/agentgate.exe README.md LICENSE-MIT LICENSE-APACHE pkg/
-            (cd pkg && 7z a -tzip ../dist/agentgate-$t.zip .)
+            cp target/$t/release/actward.exe dist/actward-$t.exe
+            mkdir -p pkg && cp target/$t/release/actward.exe README.md LICENSE-MIT LICENSE-APACHE pkg/
+            (cd pkg && 7z a -tzip ../dist/actward-$t.zip .)
           else
-            cp target/$t/release/agentgate dist/agentgate-$t
-            mkdir -p pkg && cp target/$t/release/agentgate README.md LICENSE-MIT LICENSE-APACHE pkg/
-            tar -C pkg -czf dist/agentgate-$t.tar.gz .
+            cp target/$t/release/actward dist/actward-$t
+            mkdir -p pkg && cp target/$t/release/actward README.md LICENSE-MIT LICENSE-APACHE pkg/
+            tar -C pkg -czf dist/actward-$t.tar.gz .
           fi
           ls -la dist
       - uses: actions/attest-build-provenance@v2
@@ -115,7 +115,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           notes=$(awk -v v="## ${GITHUB_REF_NAME#v}" '$0 ~ "^## " {p = index($0, v) == 1} p' CHANGELOG.md)
-          gh release create "$GITHUB_REF_NAME" dist/* --title "AgentGate $GITHUB_REF_NAME" --notes "${notes:-See CHANGELOG.md}"
+          gh release create "$GITHUB_REF_NAME" dist/* --title "Actward $GITHUB_REF_NAME" --notes "${notes:-See CHANGELOG.md}"
 
   npm:
     needs: release

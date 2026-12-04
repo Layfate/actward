@@ -32,7 +32,7 @@ export function Tools() {
         <div>
           <h1>Tools</h1>
           <p className="muted">
-            The first time AgentGate sees an MCP server, it pins each tool's name, description and schema. If a server later
+            The first time Actward sees an MCP server, it pins each tool's name, description and schema. If a server later
             changes a tool, for example to slip hidden instructions into its description, it shows up here.
           </p>
         </div>

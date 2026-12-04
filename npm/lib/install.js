@@ -1,7 +1,7 @@
 "use strict";
-// Finds, downloads and verifies the AgentGate binary for this machine.
+// Finds, downloads and verifies the Actward binary for this machine.
 //
-// stdout is never written to: `agentgate run` speaks MCP over stdio, so any
+// stdout is never written to: `actward run` speaks MCP over stdio, so any
 // stray byte would corrupt the protocol. Progress goes to stderr.
 
 const crypto = require("node:crypto");
@@ -9,7 +9,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
-const REPO = "Layfate/agentgate";
+const REPO = "Layfate/actward";
 
 /** Rust target triple for a Node platform/arch pair, or null if unsupported. */
 function targetFor(platform, arch) {
@@ -26,22 +26,22 @@ function targetFor(platform, arch) {
 
 /** Release asset name of the bare binary for a target. */
 function assetName(target) {
-  return target.includes("windows") ? `agentgate-${target}.exe` : `agentgate-${target}`;
+  return target.includes("windows") ? `actward-${target}.exe` : `actward-${target}`;
 }
 
-/** Same directory the Rust binary uses for its data (honours AGENTGATE_HOME). */
-function agentgateHome(env = process.env) {
-  return env.AGENTGATE_HOME || path.join(os.homedir(), ".agentgate");
+/** Same directory the Rust binary uses for its data (honours ACTWARD_HOME). */
+function actwardHome(env = process.env) {
+  return env.ACTWARD_HOME || path.join(os.homedir(), ".actward");
 }
 
 /**
  * Where the binary for `version` is cached. A stable path outside the npx
- * cache, because `agentgate wrap` writes the binary's absolute path into the
+ * cache, because `actward wrap` writes the binary's absolute path into the
  * agent's config.
  */
 function binaryPath(version, platform = process.platform, env = process.env) {
-  const exe = platform === "win32" ? "agentgate.exe" : "agentgate";
-  return path.join(agentgateHome(env), "bin", `v${version}`, exe);
+  const exe = platform === "win32" ? "actward.exe" : "actward";
+  return path.join(actwardHome(env), "bin", `v${version}`, exe);
 }
 
 /**
@@ -69,18 +69,18 @@ async function download(version, dest, { platform = process.platform, arch = pro
   const target = targetFor(platform, arch);
   if (!target) {
     throw new Error(
-      `no prebuilt AgentGate binary for ${platform}-${arch}. ` +
-        `Build from source: cargo install --git https://github.com/${REPO} agentgate`
+      `no prebuilt Actward binary for ${platform}-${arch}. ` +
+        `Build from source: cargo install --git https://github.com/${REPO} actward`
     );
   }
-  const base = (env.AGENTGATE_DOWNLOAD_BASE || `https://github.com/${REPO}/releases/download`).replace(/\/$/, "");
+  const base = (env.ACTWARD_DOWNLOAD_BASE || `https://github.com/${REPO}/releases/download`).replace(/\/$/, "");
   const asset = assetName(target);
-  process.stderr.write(`agentgate: downloading ${asset} (v${version})…\n`);
+  process.stderr.write(`actward: downloading ${asset} (v${version})…\n`);
 
   if (!checksums || checksums.version !== version) {
     throw new Error(
       `this package has no checksums for v${version}, so it will not download a binary. ` +
-        `Install the published npm package, or set AGENTGATE_BINARY to a binary you trust.`
+        `Install the published npm package, or set ACTWARD_BINARY to a binary you trust.`
     );
   }
   const expected = (checksums.assets || {})[asset];
@@ -108,10 +108,10 @@ async function download(version, dest, { platform = process.platform, arch = pro
 
 /** Path to a runnable binary, downloading it on first use. */
 async function ensureBinary(version, env = process.env) {
-  if (env.AGENTGATE_BINARY) return env.AGENTGATE_BINARY;
+  if (env.ACTWARD_BINARY) return env.ACTWARD_BINARY;
   const dest = binaryPath(version, process.platform, env);
   if (fs.existsSync(dest)) return dest;
   return download(version, dest, { env });
 }
 
-module.exports = { targetFor, assetName, binaryPath, bundledChecksums, ensureBinary, download, agentgateHome };
+module.exports = { targetFor, assetName, binaryPath, bundledChecksums, ensureBinary, download, actwardHome };

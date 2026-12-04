@@ -1,4 +1,4 @@
-# AgentGate policy: observe
+# Actward policy: observe
 #
 # Changes nothing about what the agent may do. Every call is logged (with
 # secrets redacted) so you can see what your agent actually does before

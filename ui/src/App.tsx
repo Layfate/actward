@@ -60,7 +60,7 @@ function Shell() {
   ];
 
   useEffect(() => {
-    document.title = pending.length ? `(${pending.length}) AgentGate` : "AgentGate";
+    document.title = pending.length ? `(${pending.length}) Actward` : "Actward";
   }, [pending.length]);
 
   return (
@@ -68,7 +68,7 @@ function Shell() {
       <nav className="sidebar" aria-label="Main">
         <a className="brand" href="#/live">
           <img src="/logo-mark.png" alt="" width={30} height={30} />
-          <span>AgentGate</span>
+          <span>Actward</span>
         </a>
         <ul>
           {nav.map((n) => (
@@ -101,12 +101,12 @@ function Shell() {
       <main className="main">
         {connection === "unauthorized" && (
           <div className="banner banner-deny">
-            The token is wrong or expired. Run <code>agentgate ui --open</code> to get a fresh link.
+            The token is wrong or expired. Run <code>actward ui --open</code> to get a fresh link.
           </div>
         )}
         {connection === "offline" && (
           <div className="banner banner-warn">
-            Lost connection to the daemon. Is <code>agentgate serve</code> still running? Retrying…
+            Lost connection to the daemon. Is <code>actward serve</code> still running? Retrying…
           </div>
         )}
         {route.page === "live" && <Live />}
@@ -123,9 +123,9 @@ function NoToken() {
   return (
     <div className="no-token">
       <img src="/logo-mark.png" alt="" width={64} height={64} />
-      <h1>AgentGate</h1>
+      <h1>Actward</h1>
       <p>This dashboard needs the link printed by the daemon, which includes an access token.</p>
-      <pre>agentgate ui --open</pre>
+      <pre>actward ui --open</pre>
     </div>
   );
 }

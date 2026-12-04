@@ -27,7 +27,7 @@ export function useLive(): LiveState {
 
 function notify(a: ApprovalRow) {
   if (!document.hidden || typeof Notification === "undefined" || Notification.permission !== "granted") return;
-  const n = new Notification(`AgentGate: approve ${a.tool}?`, {
+  const n = new Notification(`Actward: approve ${a.tool}?`, {
     body: `${a.server_name ?? "Claude Code"} wants to run ${a.tool}`,
     tag: a.id,
     icon: "/favicon.png",
