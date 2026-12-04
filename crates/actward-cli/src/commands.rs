@@ -337,8 +337,7 @@ pub async fn doctor(cwd: &Path, port: u16) -> Result<bool> {
                 !present.is_empty(),
                 true,
                 if present.is_empty() {
-                    "no policy files; everything is allowed and logged. Run `actward init`."
-                        .into()
+                    "no policy files; everything is allowed and logged. Run `actward init`.".into()
                 } else {
                     format!(
                         "policy valid: {} rules from {}",
