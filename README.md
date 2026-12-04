@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="docs/assets/actward-logo.png" alt="Actward" width="360">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/actward-logo-dark.png">
+    <img src="docs/assets/actward-logo.png" alt="Actward" width="360">
+  </picture>
 </p>
 
 <p align="center"><b>See and approve everything your AI agent does.</b><br>
