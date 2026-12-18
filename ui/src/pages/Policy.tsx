@@ -12,6 +12,20 @@ interface TestResult {
 export function Policy() {
   const [cwd, setCwd] = useState<string>("");
   const [view, setView] = useState<PolicyView | null>(null);
+  const [version, setVersion] = useState(0);
+  const [revokeError, setRevokeError] = useState<string | null>(null);
+
+  const revoke = async (id: string) => {
+    setRevokeError(null);
+    try {
+      await api(`/policy/grants/${encodeURIComponent(id)}${cwd ? `?cwd=${encodeURIComponent(cwd)}` : ""}`, {
+        method: "DELETE",
+      });
+    } catch (e) {
+      setRevokeError(`Could not revoke ${id}: ${String((e as Error).message)}`);
+    }
+    setVersion((v) => v + 1);
+  };
 
   useEffect(() => {
     api<PolicyView>(`/policy${cwd ? `?cwd=${encodeURIComponent(cwd)}` : ""}`)
@@ -20,7 +34,7 @@ export function Policy() {
         if (!cwd && v.projects[0]) setCwd(v.projects[0]);
       })
       .catch((e) => setView({ error: String(e.message ?? e), projects: [] }));
-  }, [cwd]);
+  }, [cwd, version]);
 
   return (
     <div className="page">
@@ -124,10 +138,17 @@ export function Policy() {
           {view.grants && view.grants.length > 0 && (
             <section>
               <h2>Remembered approvals ({view.grants.length})</h2>
-              <p className="muted small">Created by "Always allow". They answer "ask" rules only and never override a deny.</p>
+              <p className="muted small">
+                Created by "Always allow". They answer "ask" rules only and never override a deny. Revoking one makes
+                matching calls ask again.
+              </p>
+              {revokeError && <div className="banner banner-deny">{revokeError}</div>}
               {view.grants.map((g) => (
                 <div key={g.id} className="grant">
                   <code>{g.id}</code> <MatchView m={g.match} />
+                  <button className="btn ghost small grant-revoke" onClick={() => revoke(g.id)} title="Ask again for matching calls">
+                    Revoke
+                  </button>
                 </div>
               ))}
             </section>

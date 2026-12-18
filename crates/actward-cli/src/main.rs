@@ -33,7 +33,8 @@ enum Cmd {
         #[arg(last = true, required = true)]
         command: Vec<String>,
     },
-    /// Claude Code PreToolUse hook (reads the hook JSON on stdin).
+    /// Claude Code hook for built-in tools (reads the hook JSON on stdin):
+    /// decides PreToolUse calls and logs PostToolUse results.
     Hook,
     /// Start the local daemon: approvals, live feed and dashboard.
     Serve {
@@ -90,6 +91,12 @@ enum Cmd {
         #[arg(long)]
         accept: Option<String>,
     },
+    /// List this project's remembered approvals ("Always allow"), or revoke one.
+    Grants {
+        /// Remove the remembered approval with this id.
+        #[arg(long)]
+        revoke: Option<String>,
+    },
     /// Check the installation.
     Doctor,
 }
@@ -104,7 +111,7 @@ enum Agent {
         /// Command written into the config (default: this binary's absolute path).
         #[arg(long)]
         command: Option<String>,
-        /// Do not install/remove the PreToolUse hook for built-in tools.
+        /// Do not install/remove the hooks for built-in tools.
         #[arg(long)]
         no_hook: bool,
         /// Show what would change without writing.
@@ -330,6 +337,10 @@ fn dispatch(cli: Cli, cwd: PathBuf, rt: &tokio::runtime::Runtime) -> Result<i32>
         }
         Cmd::Pins { accept } => {
             commands::pins(accept)?;
+            Ok(0)
+        }
+        Cmd::Grants { revoke } => {
+            commands::grants(&cwd, revoke)?;
             Ok(0)
         }
         Cmd::Doctor => {

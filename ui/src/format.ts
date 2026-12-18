@@ -61,8 +61,18 @@ export function describe(e: EventRow): string {
   switch (e.kind) {
     case "tool_call":
       return summarizeArgs(p.arguments);
-    case "tool_result":
-      return e.is_error ? "returned an error" : `returned${p.redactions ? ` · ${p.redactions} secret(s) redacted` : ""}`;
+    case "tool_result": {
+      // MCP errors carry a JSON-RPC error object; built-in failures a string.
+      const head = p.interrupted
+        ? "interrupted"
+        : e.is_error
+          ? typeof p.error === "string" && p.error.trim()
+            ? `failed · ${truncate(p.error.trim().split("\n")[0], 100)}`
+            : "returned an error"
+          : "returned";
+      const notes = [p.redactions ? `${p.redactions} secret(s) redacted` : "", p.truncated ? "truncated in the log" : ""];
+      return [head, ...notes].filter(Boolean).join(" · ");
+    }
     case "approval":
       return `approval ${p.status ?? ""}${p.detail ? ` · ${p.detail}` : ""}`;
     case "tools_pinned":

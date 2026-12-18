@@ -19,7 +19,7 @@ use axum::extract::{Request, State};
 use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 use rust_embed::RustEmbed;
 use std::path::Path;
 use std::time::Duration;
@@ -71,6 +71,7 @@ pub fn router(state: Shared) -> Router {
         .route("/pins/{server}/accept", post(routes::accept_pins))
         .route("/policy", get(routes::get_policy))
         .route("/policy/test", post(routes::test_policy))
+        .route("/policy/grants/{id}", delete(routes::revoke_grant))
         .route("/stream", get(routes::stream))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_token));
 

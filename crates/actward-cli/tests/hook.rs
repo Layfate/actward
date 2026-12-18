@@ -196,3 +196,148 @@ fn hook_is_fast() {
         "{per_call:?}"
     );
 }
+
+fn post_tool_use(sb: &Sandbox, event: &str, tool: &str, id: &str, extra: Value) -> Value {
+    let mut v = pre_tool_use(sb, tool, json!({"command": "cat .env"}));
+    v["hook_event_name"] = json!(event);
+    v["tool_use_id"] = json!(id);
+    for (k, val) in extra.as_object().unwrap() {
+        v[k] = val.clone();
+    }
+    v
+}
+
+#[test]
+fn results_are_logged_redacted_without_touching_the_output() {
+    let sb = Sandbox::new("hook-post");
+    sb.user_policy(POLICY);
+    let token = "ghp_0123456789abcdefghijklmnopqrstuvwxyzAB";
+
+    let (code, out) = run_hook(
+        &sb,
+        post_tool_use(
+            &sb,
+            "PostToolUse",
+            "Bash",
+            "toolu_ok",
+            json!({
+                "tool_response": {"stdout": format!("GITHUB_TOKEN={token}\n"), "stderr": "", "interrupted": false},
+                "duration_ms": 42
+            }),
+        ),
+    );
+    assert_eq!(code, 0);
+    assert!(
+        out.is_none(),
+        "a result hook must never change what the model sees"
+    );
+
+    let (code, out) = run_hook(
+        &sb,
+        post_tool_use(
+            &sb,
+            "PostToolUseFailure",
+            "Bash",
+            "toolu_fail",
+            json!({"error": "Exit code 1\nError: Cannot find module 'express'", "is_interrupt": false, "duration_ms": 7}),
+        ),
+    );
+    assert_eq!(code, 0);
+    assert!(out.is_none());
+
+    // MCP results are the proxy's job.
+    run_hook(
+        &sb,
+        post_tool_use(
+            &sb,
+            "PostToolUse",
+            "mcp__github__get_me",
+            "toolu_mcp",
+            json!({"tool_response": [{"type": "text", "text": "hi"}]}),
+        ),
+    );
+
+    let results = events(&sb.db(), "tool_result");
+    assert_eq!(results.len(), 2, "{results:?}");
+
+    let ok = &results[0];
+    assert_eq!(ok.source.as_deref(), Some("builtin"));
+    assert_eq!(ok.tool.as_deref(), Some("Bash"));
+    assert_eq!(ok.request_id.as_deref(), Some("toolu_ok"));
+    assert_eq!(ok.duration_ms, Some(42));
+    assert!(!ok.is_error);
+    let text = ok.payload.to_string();
+    assert!(
+        !text.contains(token),
+        "secret reached the audit log: {text}"
+    );
+    assert!(text.contains("[REDACTED:github-token:"), "{text}");
+    assert_eq!(ok.payload["redactions"], json!(1));
+
+    let failed = &results[1];
+    assert_eq!(failed.request_id.as_deref(), Some("toolu_fail"));
+    assert!(failed.is_error);
+    assert_eq!(failed.duration_ms, Some(7));
+    assert!(
+        failed.payload["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("Exit code 1")
+    );
+    assert_eq!(failed.payload["interrupted"], json!(false));
+}
+
+#[test]
+fn huge_results_are_cut_after_redaction() {
+    let sb = Sandbox::new("hook-post-big");
+    sb.user_policy(POLICY);
+    let token = "ghp_0123456789abcdefghijklmnopqrstuvwxyzAB";
+    // The secret straddles the cut point: it must be masked, not halved.
+    let big = format!(
+        "{}\n{token}\n{}",
+        "a".repeat(32 * 1024 - 12),
+        "é".repeat(20_000)
+    );
+    run_hook(
+        &sb,
+        post_tool_use(
+            &sb,
+            "PostToolUse",
+            "Read",
+            "toolu_big",
+            json!({"tool_response": {"type": "text", "file": {"content": big}}}),
+        ),
+    );
+    let results = events(&sb.db(), "tool_result");
+    assert_eq!(results.len(), 1);
+    let content = results[0].payload["result"]["file"]["content"]
+        .as_str()
+        .unwrap();
+    assert!(content.len() < 33 * 1024, "{}", content.len());
+    assert!(
+        content.contains("…[truncated "),
+        "{}",
+        &content[content.len() - 60..]
+    );
+    assert!(
+        !content.contains("ghp_0123"),
+        "no fragment of the secret may survive"
+    );
+    assert_eq!(results[0].payload["truncated"], json!(1));
+    assert_eq!(results[0].payload["redactions"], json!(1));
+}
+
+#[test]
+fn grants_can_be_listed_and_revoked() {
+    let sb = Sandbox::new("hook-grants");
+    sb.user_policy(POLICY);
+    let out = sb.command(&["grants"]).output().unwrap();
+    assert!(out.status.success());
+    assert!(String::from_utf8_lossy(&out.stdout).contains("No remembered approvals"));
+
+    let out = sb
+        .command(&["grants", "--revoke", "nope"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "revoking an unknown grant must fail");
+}

@@ -239,25 +239,41 @@ fn is_our_hook(h: &Value) -> bool {
         || cmd.ends_with("actward.exe hook")
 }
 
+/// How long a result-logging hook may run. It only writes one row.
+const RESULT_HOOK_TIMEOUT_SECS: u64 = 30;
+
+/// Every hook event Actward installs itself for.
+const OUR_EVENTS: [&str; 3] = [
+    "PreToolUse",
+    crate::hook::RESULT_EVENTS[0],
+    crate::hook::RESULT_EVENTS[1],
+];
+
+/// Install `actward hook` for `PreToolUse` (decisions, with `timeout_secs`)
+/// and for the result events (logging). Returns whether anything was added,
+/// so re-running `wrap` after an upgrade adds only the missing events.
 pub fn install_hook(hooks: &mut Value, exe: &str, timeout_secs: u64) -> bool {
     if !hooks.is_object() {
         *hooks = json!({});
     }
-    let pre = hooks
+    let mut added = install_for(hooks, "PreToolUse", exe, timeout_secs);
+    for event in crate::hook::RESULT_EVENTS {
+        added |= install_for(hooks, event, exe, RESULT_HOOK_TIMEOUT_SECS);
+    }
+    added
+}
+
+fn install_for(hooks: &mut Value, event: &str, exe: &str, timeout_secs: u64) -> bool {
+    let groups = hooks
         .as_object_mut()
         .expect("object")
-        .entry("PreToolUse")
+        .entry(event)
         .or_insert_with(|| json!([]));
-    if !pre.is_array() {
-        *pre = json!([]);
+    if !groups.is_array() {
+        *groups = json!([]);
     }
-    let groups = pre.as_array_mut().expect("array");
-    let present = groups.iter().any(|g| {
-        g.get("hooks")
-            .and_then(Value::as_array)
-            .is_some_and(|hs| hs.iter().any(is_our_hook))
-    });
-    if present {
+    let groups = groups.as_array_mut().expect("array");
+    if groups.iter().any(group_has_ours) {
         return false;
     }
     groups.push(json!({
@@ -267,8 +283,22 @@ pub fn install_hook(hooks: &mut Value, exe: &str, timeout_secs: u64) -> bool {
     true
 }
 
+fn group_has_ours(g: &Value) -> bool {
+    g.get("hooks")
+        .and_then(Value::as_array)
+        .is_some_and(|hs| hs.iter().any(is_our_hook))
+}
+
 pub fn remove_hook(hooks: &mut Value) -> bool {
-    let Some(groups) = hooks.get_mut("PreToolUse").and_then(Value::as_array_mut) else {
+    let mut removed = false;
+    for event in OUR_EVENTS {
+        removed |= remove_for(hooks, event);
+    }
+    removed
+}
+
+fn remove_for(hooks: &mut Value, event: &str) -> bool {
+    let Some(groups) = hooks.get_mut(event).and_then(Value::as_array_mut) else {
         return false;
     };
     let mut removed = false;
@@ -286,7 +316,7 @@ pub fn remove_hook(hooks: &mut Value) -> bool {
     });
     if groups.is_empty() {
         if let Some(obj) = hooks.as_object_mut() {
-            obj.remove("PreToolUse");
+            obj.remove(event);
         }
     }
     removed
@@ -423,24 +453,26 @@ pub fn unwrap(opts: &WrapOptions) -> Result<Report> {
     Ok(report)
 }
 
-/// Is the hook installed for this scope? Used by `doctor`.
-pub fn hook_installed(scope: Scope, cwd: &Path) -> bool {
+/// Which of Actward's hook events are installed for this scope: whether the
+/// `PreToolUse` hook is, and whether every result-logging hook is. Used by
+/// `doctor`.
+pub fn hooks_installed(scope: Scope, cwd: &Path) -> (bool, bool) {
     let Ok(text) = std::fs::read_to_string(settings_path(scope, cwd)) else {
-        return false;
+        return (false, false);
     };
     let Ok(Some(hooks)) = read_top_level(&text, "hooks") else {
-        return false;
+        return (false, false);
     };
-    hooks
-        .get("PreToolUse")
-        .and_then(Value::as_array)
-        .is_some_and(|gs| {
-            gs.iter().any(|g| {
-                g.get("hooks")
-                    .and_then(Value::as_array)
-                    .is_some_and(|hs| hs.iter().any(is_our_hook))
-            })
-        })
+    let has = |event: &str| {
+        hooks
+            .get(event)
+            .and_then(Value::as_array)
+            .is_some_and(|gs| gs.iter().any(group_has_ours))
+    };
+    (
+        has("PreToolUse"),
+        crate::hook::RESULT_EVENTS.iter().all(|e| has(e)),
+    )
 }
 
 /// Names of wrapped and unwrapped stdio servers in a config. Used by `doctor`.
@@ -526,11 +558,27 @@ mod tests {
     }
 
     #[test]
+    fn upgrading_adds_only_the_missing_result_hooks() {
+        // What `wrap` wrote in 0.1.0: the PreToolUse hook alone.
+        let mut hooks = json!({"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "C:/bin/actward.exe", "args": ["hook"], "timeout": 150}]}]});
+        assert!(install_hook(&mut hooks, "C:/bin/actward.exe", 150));
+        assert_eq!(hooks["PreToolUse"].as_array().unwrap().len(), 1);
+        assert_eq!(hooks["PostToolUse"].as_array().unwrap().len(), 1);
+        assert_eq!(hooks["PostToolUseFailure"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
     fn hook_install_is_idempotent_and_removable() {
         let mut hooks = json!({"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "other.sh"}]}]});
         assert!(install_hook(&mut hooks, "C:/bin/actward.exe", 150));
         assert!(!install_hook(&mut hooks, "C:/bin/actward.exe", 150));
         assert_eq!(hooks["PreToolUse"].as_array().unwrap().len(), 2);
+        for event in crate::hook::RESULT_EVENTS {
+            let groups = hooks[event].as_array().unwrap();
+            assert_eq!(groups.len(), 1, "{event}");
+            assert_eq!(groups[0]["hooks"][0]["args"], json!(["hook"]));
+            assert_eq!(groups[0]["hooks"][0]["timeout"], json!(30));
+        }
         assert!(remove_hook(&mut hooks));
         assert_eq!(
             hooks,
