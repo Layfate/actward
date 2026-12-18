@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 (unreleased)
+## 0.2.0 (2026-12-18)
 
 The first release under the Actward name (0.1.0 shipped as AgentGate). Binaries are now `actward-<target>`, which the npm launcher downloads.
 
