@@ -312,3 +312,40 @@ fn empty_file_is_valid() {
     let p = policy(&[(Layer::User, "")]);
     assert_eq!(p.settings, Settings::default());
 }
+
+#[test]
+fn grants_can_be_revoked() {
+    let dir = std::env::temp_dir().join(format!("actward-grants-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let path = dir.join("grants").join("p.yaml");
+    let args = json!({"command": "make deploy"});
+    let call = builtin("Bash", &args);
+
+    assert!(
+        read_grants(&path).unwrap().is_empty(),
+        "missing file = none"
+    );
+    assert!(!remove_grant(&path, "g1").unwrap(), "nothing to remove");
+
+    append_grant(&path, grant_for_call("g1".into(), "t1".into(), &call)).unwrap();
+    append_grant(&path, grant_for_call("g2".into(), "t2".into(), &call)).unwrap();
+    let ids: Vec<String> = read_grants(&path)
+        .unwrap()
+        .into_iter()
+        .map(|g| g.id)
+        .collect();
+    assert_eq!(ids, ["g1", "g2"]);
+
+    assert!(remove_grant(&path, "g1").unwrap());
+    let ids: Vec<String> = read_grants(&path)
+        .unwrap()
+        .into_iter()
+        .map(|g| g.id)
+        .collect();
+    assert_eq!(ids, ["g2"]);
+    assert!(!remove_grant(&path, "g1").unwrap(), "already gone");
+
+    assert!(remove_grant(&path, "g2").unwrap());
+    assert!(!path.exists(), "an empty grants file is deleted");
+    let _ = std::fs::remove_dir_all(&dir);
+}

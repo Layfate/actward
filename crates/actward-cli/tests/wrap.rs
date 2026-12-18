@@ -78,6 +78,11 @@ fn wrap_is_idempotent_and_unwrap_restores() {
     let hook = &settings["hooks"]["PreToolUse"][0]["hooks"][0];
     assert_eq!(hook["command"], "actward");
     assert_eq!(hook["args"], json!(["hook"]));
+    for event in ["PostToolUse", "PostToolUseFailure"] {
+        let h = &settings["hooks"][event][0]["hooks"][0];
+        assert_eq!(h["command"], "actward", "{event}");
+        assert_eq!(h["args"], json!(["hook"]), "{event}");
+    }
 
     // A starter policy was created in the Actward home.
     assert!(sb.home().join("policy.yaml").exists());

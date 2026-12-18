@@ -161,13 +161,54 @@ fn approve_deny_and_remember() {
     assert_eq!(grants.len(), 1);
     assert!(!sb.project().join(".actward/policy.yaml").exists());
 
+    // 4. The grant is listed by the CLI and the dashboard, and revoking it
+    // makes the next identical call ask again.
+    let cwd = sb
+        .project()
+        .to_string_lossy()
+        .replace('\\', "/")
+        .replace(' ', "%20");
+    let (_, view) = http(&d, "GET", &format!("/api/policy?cwd={cwd}"), None);
+    let grant_id = view["grants"][0]["id"].as_str().unwrap().to_owned();
+    let listed = sb.command(&["grants"]).output().unwrap();
+    assert!(
+        String::from_utf8_lossy(&listed.stdout).contains(&grant_id),
+        "{}",
+        String::from_utf8_lossy(&listed.stdout)
+    );
+    let (status, _) = http(
+        &d,
+        "DELETE",
+        &format!("/api/policy/grants/{grant_id}?cwd={cwd}"),
+        None,
+    );
+    assert_eq!(status, 200);
+    let (status, _) = http(
+        &d,
+        "DELETE",
+        &format!("/api/policy/grants/{grant_id}?cwd={cwd}"),
+        None,
+    );
+    assert_eq!(status, 404, "already revoked");
+    // Running proxies look at policy files at most every 250 ms.
+    std::thread::sleep(Duration::from_millis(400));
+    p.send(json!({"jsonrpc":"2.0","id":44,"method":"tools/call","params":{"name":"echo","arguments":{"n":5}}}));
+    let id = wait_pending(&d)["id"].as_str().unwrap().to_owned();
+    http(
+        &d,
+        "POST",
+        &format!("/api/approvals/{id}"),
+        Some(json!({"approve": true})),
+    );
+    assert_eq!(text_of(&p.recv()), "{\"n\":5}");
+
     p.finish();
     let approvals = events(&sb.db(), "approval");
     let statuses: Vec<&str> = approvals
         .iter()
         .map(|a| a.payload["status"].as_str().unwrap())
         .collect();
-    assert_eq!(statuses, ["approved", "denied", "approved"]);
+    assert_eq!(statuses, ["approved", "denied", "approved", "approved"]);
 }
 
 #[test]

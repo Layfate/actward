@@ -646,29 +646,28 @@ pub fn grant_for_call(id: String, created_at: String, call: &Call<'_>) -> GrantS
     }
 }
 
-/// Append a grant to a grants file, creating it if needed.
-pub fn append_grant(path: &Path, grant: GrantSpec) -> Result<(), PolicyError> {
-    let mut file = match std::fs::read_to_string(path) {
-        Ok(text) => parse_file(path, &text)?,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => PolicyFile {
+fn read_grants_file(path: &Path) -> Result<PolicyFile, PolicyError> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => parse_file(path, &text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(PolicyFile {
             version: 1,
             ..Default::default()
-        },
-        Err(e) => {
-            return Err(PolicyError::Io {
-                path: path.to_path_buf(),
-                source: e,
-            });
-        }
-    };
-    file.grants.retain(|g| g.id != grant.id);
-    file.grants.push(grant);
-    let yaml = serde_yaml_ng::to_string(&file).map_err(|e| PolicyError::Parse {
+        }),
+        Err(e) => Err(PolicyError::Io {
+            path: path.to_path_buf(),
+            source: e,
+        }),
+    }
+}
+
+fn write_grants_file(path: &Path, file: &PolicyFile) -> Result<(), PolicyError> {
+    let yaml = serde_yaml_ng::to_string(file).map_err(|e| PolicyError::Parse {
         path: path.to_path_buf(),
         message: e.to_string(),
     })?;
     let header = "# Remembered approvals written by Actward (\"Always allow\").\n\
-                  # Grants answer `ask` decisions only; they never override `deny`.\n";
+                  # Grants answer `ask` decisions only; they never override `deny`.\n\
+                  # Remove one with `actward grants --revoke <id>`.\n";
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| PolicyError::Io {
             path: dir.to_path_buf(),
@@ -679,6 +678,46 @@ pub fn append_grant(path: &Path, grant: GrantSpec) -> Result<(), PolicyError> {
         path: path.to_path_buf(),
         source: e,
     })
+}
+
+/// The grants in a grants file; empty when the file does not exist.
+pub fn read_grants(path: &Path) -> Result<Vec<GrantSpec>, PolicyError> {
+    Ok(read_grants_file(path)?.grants)
+}
+
+/// Append a grant to a grants file, creating it if needed.
+pub fn append_grant(path: &Path, grant: GrantSpec) -> Result<(), PolicyError> {
+    let mut file = read_grants_file(path)?;
+    file.grants.retain(|g| g.id != grant.id);
+    file.grants.push(grant);
+    write_grants_file(path, &file)
+}
+
+/// Remove the grant `id` from a grants file, deleting the file when no
+/// grants are left. Returns whether a grant was removed. Running agents pick
+/// the change up within 250 ms, like any other policy edit.
+pub fn remove_grant(path: &Path, id: &str) -> Result<bool, PolicyError> {
+    let mut file = read_grants_file(path)?;
+    let before = file.grants.len();
+    file.grants.retain(|g| g.id != id);
+    if file.grants.len() == before {
+        return Ok(false);
+    }
+    if file.grants.is_empty() {
+        match std::fs::remove_file(path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                return Err(PolicyError::Io {
+                    path: path.to_path_buf(),
+                    source: e,
+                });
+            }
+        }
+        return Ok(true);
+    }
+    write_grants_file(path, &file)?;
+    Ok(true)
 }
 
 #[cfg(test)]

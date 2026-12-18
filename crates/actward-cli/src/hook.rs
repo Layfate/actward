@@ -1,7 +1,7 @@
-//! `actward hook`: a Claude Code `PreToolUse` hook for built-in tools.
+//! `actward hook`: Claude Code hooks for built-in tools.
 //!
-//! Claude Code runs this once per tool call, passes the call as JSON on
-//! stdin, and reads a decision from stdout:
+//! As a `PreToolUse` hook, Claude Code runs this once per tool call, passes
+//! the call as JSON on stdin, and reads a decision from stdout:
 //!
 //! ```json
 //! {"hookSpecificOutput":{"hookEventName":"PreToolUse",
@@ -12,14 +12,19 @@
 //! Actward only ever *adds* restrictions: an `allow` from policy is not
 //! turned into a prompt-skipping `allow` unless the user opts in.
 //!
+//! As a `PostToolUse` / `PostToolUseFailure` hook it records what the tool
+//! returned (redacted) and prints nothing, so the result reaches the model
+//! unchanged.
+//!
 //! MCP tools (`mcp__server__tool`) are skipped here: `actward run` gates
-//! them at the protocol level, and gating both would ask twice.
+//! and records them at the protocol level, and doing both would ask twice
+//! and log twice.
 
 use crate::client::Client;
 use actward_core::api::{ApprovalRequest, ApprovalStatus};
 use actward_core::event::kind;
 use actward_core::policy::{BuiltinAsk, Call, Evaluation, PolicySources};
-use actward_core::redact::redacted;
+use actward_core::redact::{redact_value, redacted};
 use actward_core::{Decision, Source};
 use actward_store::{NewEvent, NewSession, Store};
 use serde::Deserialize;
@@ -43,7 +48,28 @@ pub struct HookInput {
     pub tool_use_id: Option<String>,
     #[serde(default)]
     pub permission_mode: Option<String>,
+    /// `PostToolUse`: what the tool returned. Its shape depends on the tool.
+    #[serde(default)]
+    pub tool_response: Option<Value>,
+    /// `PostToolUseFailure`: what went wrong (a string today; kept as a
+    /// `Value` so a schema change cannot make the hook reject its input).
+    #[serde(default)]
+    pub error: Option<Value>,
+    /// `PostToolUseFailure`: the call was aborted rather than failing.
+    #[serde(default)]
+    pub is_interrupt: Option<bool>,
+    /// `PostToolUse*`: how long the tool ran, measured by Claude Code.
+    #[serde(default)]
+    pub duration_ms: Option<i64>,
 }
+
+/// Hook events whose input carries a tool's outcome.
+pub const RESULT_EVENTS: [&str; 2] = ["PostToolUse", "PostToolUseFailure"];
+
+/// Longest string kept in a logged built-in tool result. Longer strings
+/// (a whole file from `Read`, say) are cut after redaction, so the audit
+/// log stays small without ever cutting a secret in half before masking it.
+const MAX_LOGGED_STRING: usize = 32 * 1024;
 
 /// What the hook prints.
 #[derive(Debug, PartialEq)]
@@ -87,11 +113,129 @@ pub fn main() -> i32 {
             return 1;
         }
     };
-    let out = decide(&input);
+    let out = handle(&input);
     if let Some(v) = out.to_json() {
         println!("{v}");
     }
     0
+}
+
+/// Dispatch on the hook event: results are recorded, calls are decided.
+pub fn handle(input: &HookInput) -> HookOutput {
+    match input.hook_event_name.as_deref() {
+        Some(e) if RESULT_EVENTS.contains(&e) => {
+            record_result(input);
+            HookOutput::Pass
+        }
+        _ => decide(input),
+    }
+}
+
+/// The Claude Code session's audit-log session, opened lazily per hook run.
+struct Recorder {
+    store: Option<Store>,
+    session_id: String,
+}
+
+impl Recorder {
+    fn open(input: &HookInput, cwd: &std::path::Path) -> Self {
+        let store = Store::open(&actward_core::paths::db_path()).ok();
+        let session_id = format!(
+            "claude-{}",
+            input.session_id.as_deref().unwrap_or("unknown")
+        );
+        if let Some(s) = &store {
+            let _ = s.insert_session(&NewSession {
+                id: session_id.clone(),
+                source: Source::Builtin.as_str().into(),
+                server_name: None,
+                agent: Some("claude-code".into()),
+                agent_session_id: input.session_id.clone(),
+                cwd: Some(cwd.to_string_lossy().into_owned()),
+                command: None,
+            });
+        }
+        Self { store, session_id }
+    }
+
+    fn log(&self, e: NewEvent) -> Option<i64> {
+        let s = self.store.as_ref()?;
+        s.insert_event(&NewEvent {
+            session_id: self.session_id.clone(),
+            source: Some("builtin".into()),
+            ..e
+        })
+        .ok()
+    }
+}
+
+fn input_cwd(input: &HookInput) -> PathBuf {
+    input
+        .cwd
+        .as_deref()
+        .map(PathBuf::from)
+        .or_else(|| std::env::current_dir().ok())
+        .unwrap_or_default()
+}
+
+/// A built-in tool for this hook to handle: not an MCP tool (the proxy has
+/// those), and present at all.
+fn builtin_tool(input: &HookInput) -> Option<&str> {
+    input
+        .tool_name
+        .as_deref()
+        .filter(|t| !t.starts_with("mcp__"))
+}
+
+/// Log a `PostToolUse` / `PostToolUseFailure` event as a `tool_result`.
+fn record_result(input: &HookInput) {
+    let Some(tool) = builtin_tool(input) else {
+        return;
+    };
+    let failed = input.hook_event_name.as_deref() == Some("PostToolUseFailure");
+    let mut payload = if failed {
+        json!({ "error": input.error, "interrupted": input.is_interrupt.unwrap_or(false) })
+    } else {
+        json!({ "result": input.tool_response })
+    };
+    // Redact before cutting, so a long string never loses half a secret.
+    let secrets = redact_value(&mut payload);
+    let truncated = truncate_strings(&mut payload, MAX_LOGGED_STRING);
+    if secrets > 0 {
+        payload["redactions"] = json!(secrets);
+    }
+    if truncated > 0 {
+        payload["truncated"] = json!(truncated);
+    }
+    Recorder::open(input, &input_cwd(input)).log(NewEvent {
+        kind: kind::TOOL_RESULT.into(),
+        request_id: input.tool_use_id.clone(),
+        tool: Some(tool.to_owned()),
+        duration_ms: input.duration_ms,
+        is_error: failed,
+        payload,
+        ..Default::default()
+    });
+}
+
+/// Cut every string longer than `max` bytes (at a character boundary) and
+/// mark how much was dropped. Returns how many strings were cut.
+fn truncate_strings(value: &mut Value, max: usize) -> usize {
+    match value {
+        Value::String(s) if s.len() > max => {
+            let mut end = max;
+            while !s.is_char_boundary(end) {
+                end -= 1;
+            }
+            let dropped = s.len() - end;
+            s.truncate(end);
+            s.push_str(&format!("…[truncated {dropped} bytes]"));
+            1
+        }
+        Value::Array(items) => items.iter_mut().map(|v| truncate_strings(v, max)).sum(),
+        Value::Object(map) => map.values_mut().map(|v| truncate_strings(v, max)).sum(),
+        _ => 0,
+    }
 }
 
 pub fn decide(input: &HookInput) -> HookOutput {
@@ -102,44 +246,13 @@ pub fn decide(input: &HookInput) -> HookOutput {
     {
         return HookOutput::Pass;
     }
-    let Some(tool) = input.tool_name.as_deref() else {
+    let Some(tool) = builtin_tool(input) else {
         return HookOutput::Pass;
     };
-    if tool.starts_with("mcp__") {
-        return HookOutput::Pass;
-    }
-    let cwd = input
-        .cwd
-        .as_deref()
-        .map(PathBuf::from)
-        .or_else(|| std::env::current_dir().ok())
-        .unwrap_or_default();
-
-    let store = Store::open(&actward_core::paths::db_path()).ok();
-    let session_id = format!(
-        "claude-{}",
-        input.session_id.as_deref().unwrap_or("unknown")
-    );
-    if let Some(s) = &store {
-        let _ = s.insert_session(&NewSession {
-            id: session_id.clone(),
-            source: Source::Builtin.as_str().into(),
-            server_name: None,
-            agent: Some("claude-code".into()),
-            agent_session_id: input.session_id.clone(),
-            cwd: Some(cwd.to_string_lossy().into_owned()),
-            command: None,
-        });
-    }
-    let log = |e: NewEvent| -> Option<i64> {
-        let s = store.as_ref()?;
-        s.insert_event(&NewEvent {
-            session_id: session_id.clone(),
-            source: Some("builtin".into()),
-            ..e
-        })
-        .ok()
-    };
+    let cwd = input_cwd(input);
+    let recorder = Recorder::open(input, &cwd);
+    let session_id = recorder.session_id.clone();
+    let log = |e: NewEvent| recorder.log(e);
 
     let policy = match PolicySources::for_cwd(&cwd).load() {
         Ok(p) => p,

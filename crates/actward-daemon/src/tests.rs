@@ -241,6 +241,22 @@ async fn policy_test_endpoint_evaluates() {
 }
 
 #[tokio::test]
+async fn revoking_an_unknown_grant_is_not_found() {
+    let (_, app) = app();
+    let dir = std::env::temp_dir().join(format!("actward-revoke-test-{}", std::process::id()));
+    let uri = format!(
+        "/api/policy/grants/no-such-grant?cwd={}",
+        dir.to_string_lossy().replace('\\', "/").replace(' ', "%20")
+    );
+    let (status, v) = send(&app, req("DELETE", &uri).body(Body::empty()).unwrap()).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{v}");
+    assert!(
+        v["error"].as_str().unwrap().contains("no-such-grant"),
+        "{v}"
+    );
+}
+
+#[tokio::test]
 async fn serves_dashboard_for_unknown_paths() {
     let (_, app) = app();
     let r = Request::get("/sessions/abc")

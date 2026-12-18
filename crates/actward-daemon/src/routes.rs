@@ -247,12 +247,16 @@ pub struct CwdQuery {
     cwd: Option<String>,
 }
 
-fn load_policy(cwd: Option<&str>) -> Result<(PolicySources, Policy), ApiError> {
+fn sources_for(cwd: Option<&str>) -> PolicySources {
     let cwd = cwd
         .map(std::path::PathBuf::from)
         .or_else(|| std::env::current_dir().ok())
         .unwrap_or_default();
-    let sources = PolicySources::for_cwd(&cwd);
+    PolicySources::for_cwd(&cwd)
+}
+
+fn load_policy(cwd: Option<&str>) -> Result<(PolicySources, Policy), ApiError> {
+    let sources = sources_for(cwd);
     let policy = sources
         .load()
         .map_err(|e| ApiError(StatusCode::UNPROCESSABLE_ENTITY, e.to_string()))?;
@@ -284,6 +288,16 @@ pub async fn get_policy(State(st): State<Shared>, Query(q): Query<CwdQuery>) -> 
         "grants": grants,
         "projects": projects,
     })))
+}
+
+/// Remove one remembered approval ("Always allow") for the project that
+/// contains `cwd`. Agents pick the change up on their next call.
+pub async fn revoke_grant(Path(id): Path<String>, Query(q): Query<CwdQuery>) -> ApiResult<Value> {
+    let sources = sources_for(q.cwd.as_deref());
+    if !actward_core::policy::remove_grant(&sources.grants, &id)? {
+        return Err(not_found(&format!("remembered approval {id}")));
+    }
+    Ok(Json(json!({ "id": id, "revoked": true })))
 }
 
 #[derive(Deserialize)]

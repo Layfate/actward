@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "actward"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "actward-core",
  "actward-daemon",
@@ -22,7 +22,7 @@ dependencies = [
 
 [[package]]
 name = "actward-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "dirs",
  "globset",
@@ -36,7 +36,7 @@ dependencies = [
 
 [[package]]
 name = "actward-daemon"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "actward-core",
  "actward-store",
@@ -57,7 +57,7 @@ dependencies = [
 
 [[package]]
 name = "actward-store"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "actward-core",
  "rusqlite",

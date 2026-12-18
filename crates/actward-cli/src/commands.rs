@@ -281,6 +281,49 @@ pub fn pins(accept: Option<String>) -> Result<()> {
     Ok(())
 }
 
+// -- grants -------------------------------------------------------------------------
+
+/// List this project's remembered approvals, or revoke one.
+pub fn grants(cwd: &Path, revoke: Option<String>) -> Result<()> {
+    let sources = PolicySources::for_cwd(cwd);
+    if let Some(id) = revoke {
+        if !actward_core::policy::remove_grant(&sources.grants, &id)? {
+            bail!(
+                "no remembered approval `{id}` for {} (see `actward grants`)",
+                sources.project_root.display()
+            );
+        }
+        println!("Revoked `{id}`. Running agents ask again for matching calls within a second.");
+        return Ok(());
+    }
+    let grants = actward_core::policy::read_grants(&sources.grants)?;
+    if grants.is_empty() {
+        println!(
+            "No remembered approvals for {}.",
+            sources.project_root.display()
+        );
+        return Ok(());
+    }
+    println!(
+        "Remembered approvals for {} ({}):",
+        sources.project_root.display(),
+        sources.grants.display()
+    );
+    for g in &grants {
+        println!(
+            "  {}  {}{}",
+            g.id,
+            serde_json::to_string(&g.matcher)?,
+            g.created_at
+                .as_deref()
+                .map(|t| format!("  (since {t})"))
+                .unwrap_or_default()
+        );
+    }
+    println!("Revoke one with `actward grants --revoke <id>`.");
+    Ok(())
+}
+
 // -- ui -----------------------------------------------------------------------------
 
 pub fn dashboard_url(port: u16) -> Result<String> {
@@ -414,7 +457,7 @@ pub async fn doctor(cwd: &Path, port: u16) -> Result<bool> {
             ),
             None => check(true, false, format!("{label} MCP config: none")),
         }
-        let hooked = wrap::hook_installed(scope, cwd);
+        let (hooked, results) = wrap::hooks_installed(scope, cwd);
         check(
             true,
             false,
@@ -423,6 +466,20 @@ pub async fn doctor(cwd: &Path, port: u16) -> Result<bool> {
                 if hooked { "installed" } else { "not installed" }
             ),
         );
+        if hooked {
+            check(
+                results,
+                true,
+                if results {
+                    format!("{label} result logging hooks: installed")
+                } else {
+                    format!(
+                        "{label} result logging hooks: not installed, so built-in tool results are not \
+                         logged (run `actward wrap claude` again to add them)"
+                    )
+                },
+            );
+        }
     }
     Ok(ok)
 }

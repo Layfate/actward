@@ -23,7 +23,7 @@ One binary, no cloud, no account. Nothing leaves your machine.
 ```
 Claude Code ──stdio──▶ actward run ──stdio──▶ MCP server (github, filesystem, …)
      │                      │
-     └─PreToolUse hook──▶ actward hook        (Bash, Read, Edit, Write, …)
+     └─tool hooks──────▶ actward hook        (Bash, Read, Edit, Write, …)
                             │
                             ▼
                      ~/.actward/audit.db ◀── actward serve ──▶ dashboard (127.0.0.1)
@@ -52,7 +52,7 @@ actward serve --open      # dashboard with live feed and approvals
 
 Restart Claude Code. Every tool call now shows up in the dashboard and in `actward logs -f`.
 
-`wrap claude` rewrites each stdio server in `.mcp.json` to run through `actward run`, and installs a `PreToolUse` hook in `.claude/settings.local.json`. Both files are backed up to `~/.actward/backups/` first. Use `--scope user` for your user-level config, `--dry-run` to preview, and `actward unwrap claude` to undo. `actward doctor` checks the whole setup.
+`wrap claude` rewrites each stdio server in `.mcp.json` to run through `actward run`, and installs Actward's hooks in `.claude/settings.local.json`: `PreToolUse` to decide each built-in tool call, and `PostToolUse` / `PostToolUseFailure` to log what it returned. Both files are backed up to `~/.actward/backups/` first. Use `--scope user` for your user-level config, `--dry-run` to preview, and `actward unwrap claude` to undo. `actward doctor` checks the whole setup.
 
 To wrap a single MCP server by hand, put `actward run` in front of its command:
 
@@ -122,7 +122,7 @@ $ actward policy check --tool Bash --args '{"command":"git push --force origin m
 ### How decisions reach the agent
 
 - **MCP tools**: a denied call never reaches the server. The agent gets a normal tool result with `isError: true` explaining which rule blocked it, so it can adapt instead of crashing. An `ask` holds the call until you answer in the dashboard. If you don't answer in time, or the dashboard isn't running, the `fallback` setting decides.
-- **Built-in tools** (Bash, Read, Edit, …): the hook returns Claude Code's own `allow` / `deny` / `ask` decision. By default an `ask` shows Claude Code's normal permission prompt. Set `builtin_ask: dashboard` to approve these in the dashboard as well.
+- **Built-in tools** (Bash, Read, Edit, …): the hook returns Claude Code's own `allow` / `deny` / `ask` decision. By default an `ask` shows Claude Code's normal permission prompt. Set `builtin_ask: dashboard` to approve these in the dashboard as well. After the tool runs, the result hooks log its output (or its error) with secrets redacted, and leave what the model sees unchanged. Strings longer than 32 KiB, such as a whole file from `Read`, are cut in the log after redaction.
 
 ## Dashboard
 
@@ -132,9 +132,9 @@ $ actward policy check --tool Bash --args '{"command":"git push --force origin m
 - **Sessions**: every agent and server session with its full event timeline.
 - **Search**: full-text search over tool names and payloads.
 - **Tools**: pinned MCP tool definitions; review and accept changed ones.
-- **Policy**: the merged rules and which files they came from.
+- **Policy**: the merged rules and which files they came from, remembered approvals (with Revoke), and a box to try a call against the policy.
 
-"Approve and remember" writes a narrow grant for the current project to `~/.actward/grants/` (for shell commands, the exact command; for other tools, that tool on that server). Grants live in your home directory, never in the project, so a repository cannot ship pre-approved calls, and your policy files are never edited.
+"Approve and remember" writes a narrow grant for the current project to `~/.actward/grants/` (for shell commands, the exact command; for other tools, that tool on that server). Grants live in your home directory, never in the project, so a repository cannot ship pre-approved calls, and your policy files are never edited. List them with `actward grants` and remove one with `actward grants --revoke <id>` or the **Revoke** button on the Policy page; matching calls ask again right away.
 
 ## Performance
 
@@ -157,7 +157,7 @@ Actward is a seatbelt, not a cage. It only sees calls that go through it, and pa
 | Command | |
 |---|---|
 | `actward run --name N -- <cmd…>` | Proxy one stdio MCP server |
-| `actward hook` | Claude Code `PreToolUse` hook (installed by `wrap`) |
+| `actward hook` | Claude Code hook for built-in tools: decisions and result logging (installed by `wrap`) |
 | `actward wrap claude` / `unwrap claude` | Route Claude Code through Actward, or undo it |
 | `actward serve [--open] [--port P]` | Dashboard and approval daemon |
 | `actward ui` | Print or open the dashboard URL |
@@ -165,6 +165,7 @@ Actward is a seatbelt, not a cage. It only sees calls that go through it, and pa
 | `actward policy check [--tool T --args JSON]` | Validate the merged policy, or evaluate a sample call |
 | `actward init [--template T] [--project]` | Write a starter policy |
 | `actward pins [--accept SERVER]` | List pinned MCP tools, accept changed definitions |
+| `actward grants [--revoke ID]` | List this project's remembered approvals, or revoke one |
 | `actward doctor` | Check the installation |
 
 Data lives in `~/.actward/` (set `ACTWARD_HOME` to move it): `policy.yaml`, `audit.db`, `grants/`, `backups/` and the dashboard token.

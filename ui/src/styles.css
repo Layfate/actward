@@ -1088,6 +1088,11 @@ textarea {
   border-bottom: 1px solid var(--border);
 }
 
+.grant-revoke {
+  margin-left: auto;
+  align-self: center;
+}
+
 .test-form {
   display: flex;
   gap: 12px;
