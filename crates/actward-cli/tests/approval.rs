@@ -163,9 +163,13 @@ fn approve_deny_and_remember() {
 
     // 4. The grant is listed by the CLI and the dashboard, and revoking it
     // makes the next identical call ask again.
-    let cwd = sb
-        .project()
-        .to_string_lossy()
+    // Use the project path the proxy recorded, as the dashboard does: on
+    // macOS the temp dir is a symlink (/var → /private/var), so the path the
+    // test built differs from the proxy's working directory.
+    let (_, view) = http(&d, "GET", "/api/policy", None);
+    let cwd = view["projects"][0]
+        .as_str()
+        .expect("the proxy session's project is known")
         .replace('\\', "/")
         .replace(' ', "%20");
     let (_, view) = http(&d, "GET", &format!("/api/policy?cwd={cwd}"), None);
